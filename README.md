@@ -10,7 +10,7 @@ Sistema online e responsivo para clínicas de fisioterapia. Funciona no navegado
 - **Agenda da clínica** (pronto): visualizar, confirmar, remarcar e cancelar atendimentos. Cada atendimento aparece na cor da situação (marcado, encaixado, confirmado, aguardando, em atendimento, executado, faltou, cancelado), que muda com um toque, com legenda no rodapé.
 - **Turnos de atendimento** (pronto): dia da semana, horário, intervalo, duração, vigência e frequência de cada profissional, em Usuários → Turnos.
 - **Cadastro de pacientes** (pronto): feito pela equipe da clínica.
-- **Prontuário** (pronto): avaliação fisioterapêutica completa (anamnese, estilo de vida, percepção do paciente, mapa da dor, sinais vitais, dermátomos e miótomos, testes especiais e questionários com pontuação automática, metas por semana com metas padrão) e evoluções, com tipos de registro e permissão por perfil (ver/adicionar) definidos pelo administrador, histórico de alterações, registro de acessos e relatório A4/PDF.
+- **Prontuário** (pronto): fichas da fisioterapeuta por região (ombro, cotovelo, punho, lombar, quadril, joelho, tornozelo) e Ficha de Dor, abertas pelo bonequinho e reaplicadas na evolução; avaliação fisioterapêutica completa (anamnese, estilo de vida, percepção do paciente, mapa da dor, sinais vitais, dermátomos e miótomos, testes especiais e questionários com pontuação automática, metas por semana com metas padrão) e evoluções, com tipos de registro e permissão por perfil (ver/adicionar) definidos pelo administrador, histórico de alterações, registro de acessos e relatório A4/PDF.
 - **Paletas de cores** (pronto): o administrador escolhe as cores do sistema todo em Configurações → Geral, e cada usuário pode escolher outra só para ele em Conta.
 - **Protocolos** (planejado): modelos de tratamento que podem ser adicionados ao paciente e às evoluções.
 
@@ -62,6 +62,12 @@ Se a página abrir só com texto, sem cores e sem botões, ou mostrar **HTTP ERR
 O link é privado (só abre com a sua conta do GitHub). O Codespace desliga sozinho após um tempo sem uso. Para voltar, abra **Code → Codespaces** e clique nele novamente.
 
 Os scripts ficam em `.devcontainer/`. Para recarregar só os dados de demonstração em um banco limpo, rode `php index.php console install` e depois `bash .devcontainer/demo-data.sh`.
+
+## Servidor de validação (no seu computador, com link para a fisioterapeuta)
+
+Com o Docker Desktop aberto, na pasta do sistema: `.\validacao.ps1` (Windows) ou `bash validacao.sh` (Linux/macOS).
+Sobe o sistema com banco de dados, dados fictícios, senhas aleatórias e um link público https. Passo a passo em
+[docker/validacao/LEIA-ME.md](docker/validacao/LEIA-ME.md).
 
 ## Como rodar localmente
 

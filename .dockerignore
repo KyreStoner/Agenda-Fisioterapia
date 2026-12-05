@@ -1,0 +1,23 @@
+# Arquivos que não vão para a imagem do servidor de validação (docker/validacao/Dockerfile).
+.git
+.github
+.idea
+.env*
+config.php
+node_modules
+vendor
+assets/vendor
+assets/js/**/*.min.js
+assets/css/**/*.css
+storage/backups/*
+storage/cache/*
+storage/logs/*
+storage/sessions/*
+storage/uploads/*
+docker/mysql
+docker/baikal
+docker/openldap
+docs
+tests
+build
+*.zip

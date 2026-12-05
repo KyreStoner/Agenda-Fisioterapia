@@ -1,7 +1,8 @@
 <?php
 /**
- * Prontuários FICTÍCIOS de demonstração (Codespaces): três pacientes de exemplo com avaliação completa (mapa da dor,
- * testes especiais, questionários, CBDF, metas) e evoluções com metas atingidas.
+ * Prontuários FICTÍCIOS de demonstração (Codespaces e servidor de validação): três pacientes de exemplo com avaliação
+ * completa (mapa da dor, fichas da região e Ficha de Dor, STarT Back, funcionalidade, CBDF, metas) e evoluções com metas
+ * atingidas e tarefas reavaliadas.
  *
  * Uso: php .devcontainer/demo-records.php
  *
@@ -9,7 +10,7 @@
  */
 
 $db = new mysqli(
-    'localhost',
+    getenv('DB_HOST') ?: 'localhost',
     getenv('DB_USER') ?: 'agenda',
     getenv('DB_PASS') ?: 'agenda-dev-local', // Apenas para o ambiente local de demonstração.
     getenv('DB_NAME') ?: 'agenda_fisio',
@@ -46,11 +47,30 @@ $patients = [
                 'range_of_motion' => 'Flexão de tronco limitada (dedos a 25 cm do chão), com dor no final do movimento. Extensão sem dor.',
                 'muscle_strength' => 'Membros inferiores grau 5. Resistência reduzida dos estabilizadores do tronco.',
                 'region_tests' => [
-                    'lombar' => [
-                        'tests' => ['lasegue' => 'positive', 'slump' => 'positive', 'schober' => 'negative', 'instabilidade_prono' => 'negative'],
-                        'questionnaires' => ['oswestry' => '38%', 'roland_morris' => '12/24'],
+                    'dor' => [
+                        'notes' => [
+                            'dor_voltaria' => 'Jogar futebol com os amigos no fim de semana.',
+                            'dor_tempo' => '3 meses.',
+                            'dor_inicio' => 'Aos poucos, depois de mudar para um trabalho sentado.',
+                            'dor_deixou_fazer' => 'Parou de jogar futebol e evita carregar as compras.',
+                            'dor_piora' => 'Ficar sentado mais de 30 minutos; levantar peso.',
+                            'dor_melhora' => 'Caminhar; deitar de lado.',
+                            'dor_tratamentos' => 'Acupuntura (5 sessões) e analgésico simples.',
+                        ],
+                        'sensations' => ['sens_termica' => 'normal', 'sens_tatil' => 'normal', 'sens_dolorosa' => 'increased'],
+                        'questionnaires' => ['dn4' => '2/10', 'lanss' => '5/24'],
                     ],
-                    'quadril_d' => ['tests' => ['faber' => 'negative', 'thomas' => 'positive']],
+                    'lombar' => [
+                        'movements' => ['flexao' => 'pain_limited', 'extensao' => 'normal', 'lateralizacao_d' => 'pain', 'rotacao_d_flexao' => 'pain'],
+                        'tests' => ['lasegue' => 'positive', 'nervo_femoral' => 'negative', 'slump' => 'positive'],
+                        'notes' => ['qualidade_movimento' => 'Evita a flexão do tronco e se apoia nas coxas para voltar.'],
+                        'questionnaires' => ['fabq' => '34', 'oswestry' => '38%'],
+                    ],
+                    'quadril_d' => [
+                        'movements' => ['agachamento' => 'pain'],
+                        'tests' => ['faber' => 'negative', 'thomas' => 'positive'],
+                    ],
+                    '_fichas' => ['dor'],
                 ],
                 'special_tests' => 'Lasègue positivo a 50° à direita.',
                 'functional_assessment' => 'Dificuldade para ficar sentado mais de 30 minutos e para calçar meias.',
@@ -70,14 +90,15 @@ $patients = [
             ['date' => $day(14), 'content' => [
                 'pain_scale' => 5, 'pain_regions' => ['coluna_lombar'],
                 'procedures' => 'Mobilização lombar, mobilização neural do ciático, alongamento de iliopsoas e orientações de pausas no trabalho.',
-                'goals_achieved' => ['carlos01'],
+                'goals_achieved' => ['carlos01'], 'tasks_check' => ['carlost1' => 6, 'carlost2' => 4],
                 'patient_response' => 'Relata que a dor não desce mais para a coxa. Saiu da sessão com dor 3.',
                 'occurrences' => '', 'next_steps' => 'Manter exercícios de mobilidade em casa, 2 vezes ao dia.',
             ]],
             ['date' => $day(7), 'content' => [
                 'pain_scale' => 3, 'pain_regions' => ['coluna_lombar'],
                 'procedures' => 'Fortalecimento de core (prancha, ponte, bird-dog), alongamentos e progressão de caminhada.',
-                'goals_achieved' => ['carlos02'],
+                'goals_achieved' => ['carlos02'], 'tasks_check' => ['carlost1' => 3, 'carlost2' => 2, 'carlost3' => 8],
+                'region_tests' => ['lombar' => ['tests' => ['lasegue' => 'negative', 'slump' => 'negative']], '_fichas' => ['dor']],
                 'patient_response' => 'Consegue trabalhar sentado com pausas a cada 50 minutos sem dor.',
                 'occurrences' => 'Leve dor muscular após a sessão anterior (esperada).', 'next_steps' => 'Caminhar 20 minutos por dia.',
             ]],
@@ -102,7 +123,11 @@ $patients = [
                 'muscle_strength' => 'Abdução e rotação externa grau 4 com dor.',
                 'region_tests' => [
                     'ombro_d' => [
-                        'tests' => ['neer' => 'positive', 'hawkins' => 'positive', 'jobe' => 'positive', 'patte' => 'negative', 'speed' => 'negative', 'apreensao' => 'negative'],
+                        'choices' => ['padrao_temporal' => 'ritmada'],
+                        'tests' => [
+                            'tensao_neural_mediano' => 'negative', 'spurling' => 'negative', 'neer' => 'positive', 'jobe' => 'positive',
+                            'hawkins' => 'positive', 'arco_doloroso' => 'positive', 'cocar_apley' => 'positive', 'gerber' => 'negative',
+                        ],
                         'questionnaires' => ['spadi' => '52', 'dash' => '41'],
                     ],
                 ],
@@ -131,7 +156,7 @@ $patients = [
             ['date' => $day(4, '10:00'), 'content' => [
                 'pain_scale' => 3, 'pain_regions' => ['ombro_d'],
                 'procedures' => 'Fortalecimento de rotadores externos com faixa elástica, estabilização escapular e alongamento posterior do ombro.',
-                'goals_achieved' => ['mariana2', 'mariana3'],
+                'goals_achieved' => ['mariana2', 'mariana3'], 'tasks_check' => ['marianat1' => 2, 'marianat2' => 4, 'marianat3' => 5],
                 'patient_response' => 'Elevação ativa a 155° sem dor. Penteia o cabelo sem dificuldade.',
                 'occurrences' => '', 'next_steps' => 'Iniciar exercícios com halter leve.',
             ]],
@@ -156,8 +181,12 @@ $patients = [
                 'muscle_strength' => 'Quadríceps esquerdo grau 4.',
                 'region_tests' => [
                     'joelho_e' => [
-                        'tests' => ['lachman' => 'negative', 'gaveta_anterior' => 'negative', 'mcmurray' => 'positive', 'apley' => 'positive', 'estresse_valgo_joelho' => 'negative'],
-                        'questionnaires' => ['lysholm' => '64', 'koos' => '58'],
+                        'movements' => ['agachamento_bipodal' => 'pain', 'agachamento_unipodal' => 'pain_limited', 'step_down' => 'pain'],
+                        'tests' => [
+                            'lachman' => 'negative', 'gaveta_anterior' => 'negative', 'thessaly' => 'positive', 'mcmurray' => 'positive',
+                            'apley' => 'positive', 'estresse_valgo_joelho' => 'negative',
+                        ],
+                        'questionnaires' => ['ikdc' => '52', 'lefs' => '48/80'],
                     ],
                 ],
                 'special_tests' => '',
@@ -178,7 +207,7 @@ $patients = [
             ['date' => $day(3, '14:00'), 'content' => [
                 'pain_scale' => 4, 'pain_regions' => ['joelho_e'],
                 'procedures' => 'Crioterapia, exercícios isométricos de quadríceps, ponte e treino de marcha.',
-                'goals_achieved' => ['beatriz1'],
+                'goals_achieved' => ['beatriz1'], 'tasks_check' => ['beatrizt1' => 5, 'beatrizt2' => 7],
                 'patient_response' => 'Anda sem mancar. Edema bem menor.',
                 'occurrences' => '', 'next_steps' => 'Iniciar fortalecimento em cadeia fechada.',
             ]],
@@ -191,6 +220,14 @@ $bmi = fn(float $weight, float $height) => round($weight / ($height * $height), 
 
 $extra = [
     'paciente1@exemplo.com.br' => [
+        'sex' => 'male', 'birth_date' => '1988-03-14', 'occupation' => 'Analista administrativo',
+        'emergency_contact' => 'Esposa – (11) 90000-0101',
+        'heart_problem' => 'no', 'kidney_problem' => 'no',
+        'functional_tasks' => [
+            ['id' => 'carlost1', 'task' => 'Ficar sentado mais de 30 minutos', 'difficulty' => 8],
+            ['id' => 'carlost2', 'task' => 'Calçar meias', 'difficulty' => 6],
+            ['id' => 'carlost3', 'task' => 'Jogar futebol', 'difficulty' => 10],
+        ],
         'surgeries' => 'Nenhuma.',
         'physical_activity' => 'no', 'physical_activity_details' => 'Parou de jogar futebol há 3 meses por causa da dor.',
         'smoking' => 'never', 'alcohol' => 'socially', 'cancer_history' => 'family',
@@ -203,13 +240,24 @@ $extra = [
         'blood_pressure' => ['sys' => 128, 'dia' => 82], 'heart_rate' => 76, 'respiratory_rate' => 16,
         'oxygen_saturation' => 98, 'temperature' => 36.4, 'weight' => 86, 'height' => 1.78, 'bmi' => $bmi(86, 1.78),
         'neuro_screen' => [
+            'L1-L3' => ['myo_d' => 5, 'myo_e' => 5],
+            'L2-L4' => ['myo_d' => 5, 'myo_e' => 5],
             'L4' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 5, 'myo_e' => 5],
             'L5' => ['derm_d' => 'decreased', 'derm_e' => 'normal', 'myo_d' => 4, 'myo_e' => 5],
             'S1' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 5, 'myo_e' => 5],
         ],
-        'answers' => ['lombar', 'exemplo_demo', [1, 0, 1, 1]],
+        // STarT Back respondido no sistema: total 6/9, subescala psicossocial 3/5 = médio risco.
+        'answers' => ['lombar', 'start_back', [1, 0, 1, 1, 1, 1, 0, 0, 3], '6/9 · psicossocial 3/5 · médio risco'],
     ],
     'paciente2@exemplo.com.br' => [
+        'sex' => 'female', 'birth_date' => '1992-07-02', 'occupation' => 'Professora',
+        'emergency_contact' => 'Mãe – (11) 90000-0202',
+        'heart_problem' => 'no', 'kidney_problem' => 'no',
+        'functional_tasks' => [
+            ['id' => 'marianat1', 'task' => 'Pentear o cabelo', 'difficulty' => 7],
+            ['id' => 'marianat2', 'task' => 'Prender o sutiã', 'difficulty' => 8],
+            ['id' => 'marianat3', 'task' => 'Alcançar prateleiras altas', 'difficulty' => 9],
+        ],
         'surgeries' => 'Cesárea em 2019.',
         'physical_activity' => 'yes', 'physical_activity_details' => 'Musculação 3 vezes por semana (parou há 1 mês).',
         'smoking' => 'never', 'alcohol' => 'no', 'cancer_history' => 'none', 'cancer_details' => '',
@@ -221,13 +269,21 @@ $extra = [
         'blood_pressure' => ['sys' => 118, 'dia' => 76], 'heart_rate' => 72, 'respiratory_rate' => 14,
         'oxygen_saturation' => 99, 'temperature' => 36.6, 'weight' => 62, 'height' => 1.65, 'bmi' => $bmi(62, 1.65),
         'neuro_screen' => [
-            'C5' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 4, 'myo_e' => 5],
-            'C6' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 5, 'myo_e' => 5],
-            'C7' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 5, 'myo_e' => 5],
+            'C4' => ['myo_d' => 5, 'myo_e' => 5],
+            'C5' => ['myo_d' => 4, 'myo_e' => 5],
+            'C6' => ['myo_d' => 5, 'myo_e' => 5],
+            'C7' => ['myo_d' => 5, 'myo_e' => 5],
         ],
-        'answers' => ['ombro_d', 'exemplo_demo', [1, 0, 2, 1]],
     ],
     'paciente4@exemplo.com.br' => [
+        'sex' => 'female', 'birth_date' => '2001-11-20', 'occupation' => 'Estudante',
+        'emergency_contact' => 'Pai – (11) 90000-0404',
+        'heart_problem' => 'no', 'kidney_problem' => 'no',
+        'functional_tasks' => [
+            ['id' => 'beatrizt1', 'task' => 'Descer escadas', 'difficulty' => 7],
+            ['id' => 'beatrizt2', 'task' => 'Agachar', 'difficulty' => 8],
+            ['id' => 'beatrizt3', 'task' => 'Saltar (vôlei)', 'difficulty' => 10],
+        ],
         'surgeries' => 'Nenhuma.',
         'physical_activity' => 'yes', 'physical_activity_details' => 'Vôlei 2 vezes por semana.',
         'smoking' => 'never', 'alcohol' => 'socially', 'cancer_history' => 'none', 'cancer_details' => '',
@@ -239,10 +295,10 @@ $extra = [
         'blood_pressure' => ['sys' => 112, 'dia' => 70], 'heart_rate' => 68, 'respiratory_rate' => 14,
         'oxygen_saturation' => 99, 'temperature' => 36.5, 'weight' => 58, 'height' => 1.70, 'bmi' => $bmi(58, 1.70),
         'neuro_screen' => [
-            'L3' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 5, 'myo_e' => 4],
-            'L4' => ['derm_d' => 'normal', 'derm_e' => 'normal', 'myo_d' => 5, 'myo_e' => 5],
+            'L2-L4' => ['myo_d' => 5, 'myo_e' => 4],
+            'L4' => ['myo_d' => 5, 'myo_e' => 5],
+            'L5' => ['myo_d' => 5, 'myo_e' => 5],
         ],
-        'answers' => ['joelho_e', 'exemplo_demo', [1, 1, 0, 0]],
     ],
 ];
 
@@ -251,15 +307,19 @@ foreach ($extra as $email => $fields) {
         continue;
     }
 
-    [$block, $questionnaire, $answers] = $fields['answers'];
+    $answered = $fields['answers'] ?? null;
     unset($fields['answers']);
 
     $content = &$patients[$email]['assessment']['content'];
     $content = array_merge($content, $fields);
 
-    // Questionário de exemplo respondido no sistema (a pontuação é a soma dos pontos das respostas).
-    $content['region_tests'][$block]['answers'][$questionnaire] = $answers;
-    $content['region_tests'][$block]['questionnaires'][$questionnaire] = array_sum($answers) . '/8';
+    // Questionário respondido no sistema (com a pontuação que o sistema calcula).
+    if ($answered) {
+        [$block, $questionnaire, $answers, $score] = $answered;
+        $content['region_tests'][$block]['answers'][$questionnaire] = $answers;
+        $content['region_tests'][$block]['questionnaires'][$questionnaire] = $score;
+    }
+
     unset($content);
 }
 

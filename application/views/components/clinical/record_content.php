@@ -8,15 +8,17 @@
  *  - array $rc_content     Valores salvos.
  *  - array $rc_catalog     Catálogo clínico (regiões, testes, questionários).
  *  - array $rc_goal_labels Texto das metas por id (para "metas atingidas").
+ *  - array $rc_task_labels Texto das tarefas da funcionalidade por id (para a reavaliação na evolução).
  */
 $catalog = $rc_catalog;
 $goal_labels = $rc_goal_labels;
+$task_labels = $rc_task_labels ?? [];
 
 
 /**
  * Valor de um campo para exibição (HTML já escapado), ou '' se estiver vazio.
  */
-$render_value = function (array $field, mixed $value, string $name = '') use ($catalog, $goal_labels): string {
+$render_value = function (array $field, mixed $value, string $name = '') use ($catalog, $goal_labels, $task_labels): string {
     if ($value === '' || $value === [] || $value === null) {
         return '';
     }
@@ -36,6 +38,10 @@ $render_value = function (array $field, mixed $value, string $name = '') use ($c
             $html = '';
 
             foreach ((array) $value as $key => $block) {
+                if ($key === '_fichas' || !is_array($block)) {
+                    continue;
+                }
+
                 $area_id = isset($catalog['areas'][$key]) ? $key : preg_replace('/_[de]$/', '', $key);
                 $area = $catalog['areas'][$area_id] ?? null;
 
@@ -43,25 +49,101 @@ $render_value = function (array $field, mixed $value, string $name = '') use ($c
                     continue;
                 }
 
-                $side = str_ends_with($key, '_d') ? ' ' . lang('cr_side_right') : (str_ends_with($key, '_e') ? ' ' . lang('cr_side_left') : '');
-                $items = [];
+                $side = str_ends_with($key, '_d') && !isset($catalog['areas'][$key]) ? ' ' . lang('cr_side_right') : '';
+                $side = str_ends_with($key, '_e') && !isset($catalog['areas'][$key]) ? ' ' . lang('cr_side_left') : $side;
+                $items = Clinical_records_model::area_items($area);
+                $groups = [];
 
+                foreach ($items as $item_id => $item) {
+                    $bucket = Clinical_records_model::item_bucket($item['kind']);
+
+                    if (!isset($block[$bucket][$item_id]) || $block[$bucket][$item_id] === '') {
+                        continue;
+                    }
+
+                    $result = (string) $block[$bucket][$item_id];
+                    $options = Clinical_records_model::item_options($item, $catalog);
+
+                    if ($item['kind'] === 'notes') {
+                        $label = str_ends_with($item['label'], '?') ? $item['label'] : $item['label'] . ':';
+                        $text = '<div><span class="text-muted">' . e($label) . '</span> <span style="white-space: pre-line; overflow-wrap: anywhere;">' . e($result) . '</span></div>';
+                    } else {
+                        $badge = match ($result) {
+                            'positive', 'pain', 'limited', 'pain_limited', 'decreased', 'increased', 'absent' => 'text-bg-danger',
+                            'negative', 'normal' => 'text-bg-success',
+                            default => 'text-bg-light border',
+                        };
+                        $shown = $options !== null ? $options[$result] ?? $result : $result . ($item['unit'] ? ' ' . $item['unit'] : '');
+                        $text = '<span class="text-nowrap">' . e($item['label']) . ' <span class="badge ' . $badge . '">' . e($shown) . '</span></span>';
+                    }
+
+                    $groups[$item['group']][] = $text;
+                }
+
+                // Itens que não estão mais na ficha (catálogo antigo) continuam aparecendo, pelo id.
                 foreach ($block['tests'] ?? [] as $test_id => $result) {
-                    $badge = $result === 'positive' ? 'text-bg-danger' : ($result === 'negative' ? 'text-bg-success' : 'text-bg-light border');
-                    $items[] = e($area['tests'][$test_id] ?? $test_id) . ' <span class="badge ' . $badge . '">' . e($catalog['test_results'][$result] ?? $result) . '</span>';
+                    if (!isset($items[$test_id])) {
+                        $groups['legacy'][] = e($test_id) . ' <span class="badge text-bg-light border">' . e($catalog['test_results'][$result] ?? $result) . '</span>';
+                    }
+                }
+
+                $parts = [];
+
+                foreach ($area['groups'] ?? [] as $group_index => $group) {
+                    if (!empty($groups[$group_index])) {
+                        $is_notes = $group['type'] === 'notes';
+                        $parts[] = '<div class="small"><span class="fw-semibold">' . e($group['label']) . ':</span>' . ($is_notes ? '' : ' ') .
+                            implode($is_notes ? '' : ' · ', $groups[$group_index]) . '</div>';
+                    }
+                }
+
+                if (!empty($groups['legacy'])) {
+                    $parts[] = '<div class="small">' . implode(' · ', $groups['legacy']) . '</div>';
                 }
 
                 $questionnaire_labels = Clinical_records_model::area_questionnaires($area_id, $catalog);
+                $scores = [];
 
                 foreach ($block['questionnaires'] ?? [] as $questionnaire_id => $score) {
                     $answered = isset($block['answers'][$questionnaire_id]) ? ' <span class="text-muted small">(' . lang('cr_questionnaire_answered') . ')</span>' : '';
-                    $items[] = e($questionnaire_labels[$questionnaire_id] ?? $questionnaire_id) . ': <strong>' . e($score) . '</strong>' . $answered;
+                    $scores[] = e($questionnaire_labels[$questionnaire_id] ?? $questionnaire_id) . ': <strong>' . e($score) . '</strong>' . $answered;
                 }
 
-                $html .= '<div class="mb-1"><span class="fw-semibold">' . e($area['label'] . $side) . '</span><br>' . implode(' · ', $items) . '</div>';
+                if ($scores) {
+                    $parts[] = '<div class="small"><span class="fw-semibold">' . lang('cr_questionnaires') . ':</span> ' . implode(' · ', $scores) . '</div>';
+                }
+
+                if ($parts) {
+                    $html .= '<div class="mb-2"><div class="fw-semibold">' . e($area['label'] . $side) . '</div>' . implode('', $parts) . '</div>';
+                }
             }
 
             return $html;
+
+        case 'tasks':
+            $html = '<ol class="mb-0 ps-3">';
+
+            foreach ((array) $value as $task) {
+                $html .= '<li>' . e($task['task']) . ($task['difficulty'] !== null ? ' <span class="badge text-bg-light border">' .
+                    lang('cr_task_difficulty') . ' ' . (int) $task['difficulty'] . '/10</span>' : '') . '</li>';
+            }
+
+            return $html . '</ol>';
+
+        case 'tasks_check':
+            $html = '';
+
+            foreach ((array) $value as $task_id => $difficulty) {
+                $html .= '<div>' . e($task_labels[$task_id] ?? $task_id) . ' <span class="badge text-bg-light border">' .
+                    lang('cr_task_difficulty') . ' ' . (int) $difficulty . '/10</span></div>';
+            }
+
+            return $html;
+
+        case 'date':
+            $date = DateTime::createFromFormat('!Y-m-d', (string) $value);
+
+            return e($date ? $date->format('d/m/Y') : (string) $value);
 
         case 'goals':
             $html = '<ul class="mb-0 ps-3">';
@@ -102,7 +184,9 @@ $render_value = function (array $field, mixed $value, string $name = '') use ($c
                 };
 
                 $info = $catalog['neuro_levels'][$level] ?? ['dermatome' => '', 'myotome' => ''];
-                $rows .= '<tr><td class="fw-semibold">' . e($level) . '</td>' . $cell('derm_d') . $cell('derm_e') . $cell('myo_d') . $cell('myo_e') . '</tr>';
+                $description = implode(' / ', array_filter([$info['myotome'] ?? '', $info['dermatome'] ?? '']));
+                $rows .= '<tr><td><span class="fw-semibold">' . e($level) . '</span>' . ($description !== '' ? ' <span class="text-muted">' . e($description) . '</span>' : '') . '</td>' .
+                    $cell('derm_d') . $cell('derm_e') . $cell('myo_d') . $cell('myo_e') . '</tr>';
             }
 
             return $rows === '' ? '' : '<div class="table-responsive"><table class="table table-sm small mb-0"><thead><tr><th>' . lang('cr_neuro_level') . '</th><th>'

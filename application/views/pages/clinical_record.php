@@ -37,6 +37,7 @@ $render_content = function (array $form, array $content) use ($catalog): void {
         'rc_content' => $content,
         'rc_catalog' => $catalog,
         'rc_goal_labels' => vars('goal_labels'),
+        'rc_task_labels' => vars('task_labels') ?? [],
     ]);
 };
 ?>
@@ -130,6 +131,33 @@ $render_content = function (array $form, array $content) use ($catalog): void {
                             <?= e($goal['goal']) ?>
                             <?php if (isset($progress['achieved'][$goal['id']])): ?>
                                 <span class="badge text-bg-success"><?= lang('cr_goal_achieved_on') ?> <?= date('d/m', strtotime($progress['achieved'][$goal['id']])) ?></span>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+            </div>
+        </div>
+    <?php endif; ?>
+
+    <?php $tasks = vars('tasks_progress'); ?>
+    <?php if ($tasks['tasks']): ?>
+        <?php // Funcionalidade: dificuldade de cada tarefa na avaliação e na última evolução (0 = sem dificuldade, 10 = não consegue). ?>
+        <div class="card mb-3">
+            <div class="card-body py-2">
+                <div class="small text-muted mb-1"><?= lang('cr_tasks_progress') ?></div>
+                <ul class="list-unstyled small mb-0">
+                    <?php foreach ($tasks['tasks'] as $task): ?>
+                        <?php $latest = $tasks['latest'][$task['id']] ?? null; ?>
+                        <li class="mb-1 d-flex flex-wrap align-items-center gap-1">
+                            <span><?= e($task['task']) ?></span>
+                            <?php if ($task['difficulty'] !== null): ?>
+                                <span class="badge text-bg-light border"><?= (int) $task['difficulty'] ?></span>
+                            <?php endif; ?>
+                            <?php if ($latest): ?>
+                                <i class="fas fa-arrow-right text-muted"></i>
+                                <span class="badge <?= $task['difficulty'] !== null && $latest['difficulty'] < $task['difficulty'] ? 'text-bg-success' : 'text-bg-light border' ?>"
+                                      title="<?= date('d/m/Y', strtotime($latest['date'])) ?>"><?= (int) $latest['difficulty'] ?></span>
+                                <span class="text-muted"><?= date('d/m', strtotime($latest['date'])) ?></span>
                             <?php endif; ?>
                         </li>
                     <?php endforeach; ?>

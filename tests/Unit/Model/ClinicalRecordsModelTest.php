@@ -244,33 +244,108 @@ class ClinicalRecordsModelTest extends TestCase
 
     public function testNeuroScreenKeepsOnlyLevelsOfTheMarkedQuadrant(): void
     {
+        // Joelho: força por miótomo do membro inferior; a sensibilidade por dermátomo é só da ficha lombar.
         [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment([
             'pain_regions' => ['joelho_e'],
             'neuro_screen' => [
                 'L4' => ['derm_d' => 'normal', 'derm_e' => 'decreased', 'myo_d' => '5', 'myo_e' => '4'],
                 'L5' => ['derm_d' => 'talvez', 'myo_e' => '7'],
-                'C5' => ['derm_d' => 'absent', 'myo_d' => '2'],
+                'C5' => ['myo_d' => '2'],
+                'L2' => ['derm_d' => 'absent'],
             ],
         ]), ['catalog' => $this->catalog()]);
 
-        $this->assertSame(['L4' => ['derm_d' => 'normal', 'derm_e' => 'decreased', 'myo_d' => 5, 'myo_e' => 4]], $content['neuro_screen']);
+        $this->assertSame(['L4' => ['myo_d' => 5, 'myo_e' => 4]], $content['neuro_screen']);
+    }
+
+    public function testLumbarFormAlsoKeepsTheDermatomes(): void
+    {
+        [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment([
+            'pain_regions' => ['coluna_lombar'],
+            'neuro_screen' => [
+                'L2' => ['derm_d' => 'absent'],
+                'L1-L3' => ['myo_d' => '5', 'derm_d' => 'normal'],
+            ],
+        ]), ['catalog' => $this->catalog()]);
+
+        $this->assertSame(['L1-L3' => ['myo_d' => 5], 'L2' => ['derm_d' => 'absent']], $content['neuro_screen']);
+    }
+
+    public function testRegionFormKeepsEachKindOfItem(): void
+    {
+        [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment([
+            'pain_regions' => ['ombro_d', 'joelho_e'],
+            'region_tests' => [
+                'ombro_d' => [
+                    'choices' => ['padrao_temporal' => 'ritmada'],
+                    'tests' => ['neer' => 'positive', 'jobe' => 'talvez', 'inexistente' => 'positive'],
+                ],
+                'joelho_e' => [
+                    'movements' => ['agachamento_unipodal' => 'pain_limited'],
+                    'measures' => ['hop_test' => '85%'],
+                ],
+                'cotovelo_d' => ['tests' => ['cozen' => 'positive']], // Região não marcada: fica de fora.
+            ],
+        ]), ['catalog' => $this->catalog()]);
+
+        $this->assertSame(
+            [
+                'ombro_d' => ['choices' => ['padrao_temporal' => 'ritmada'], 'tests' => ['neer' => 'positive']],
+                'joelho_e' => ['movements' => ['agachamento_unipodal' => 'pain_limited'], 'measures' => ['hop_test' => '85%']],
+            ],
+            $content['region_tests'],
+        );
+    }
+
+    public function testPainFormOnlyWhenMarked(): void
+    {
+        $input = [
+            'pain_regions' => [],
+            'region_tests' => ['dor' => ['notes' => ['dor_tempo' => '3 meses'], 'sensations' => ['sens_tatil' => 'decreased']]],
+        ];
+
+        [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment($input), ['catalog' => $this->catalog()]);
+        $this->assertSame([], $content['region_tests']);
+
+        $input['region_tests']['_fichas'] = ['dor', 'inventada'];
+        [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment($input), ['catalog' => $this->catalog()]);
+
+        $this->assertSame(
+            [
+                'dor' => ['notes' => ['dor_tempo' => '3 meses'], 'sensations' => ['sens_tatil' => 'decreased']],
+                '_fichas' => ['dor'],
+            ],
+            $content['region_tests'],
+        );
     }
 
     public function testQuestionnaireAnswersCalculateTheScore(): void
     {
         [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment([
-            'pain_regions' => ['ombro_d'],
-            'region_tests' => ['ombro_d' => [
-                'questionnaires' => ['exemplo_demo' => '99', 'spadi' => '40'],
-                'answers' => ['exemplo_demo' => ['2', '1', '0', '2'], 'spadi' => ['1']],
+            'pain_regions' => ['coluna_lombar'],
+            'region_tests' => ['lombar' => [
+                'questionnaires' => ['start_back' => '99', 'oswestry' => '40%'],
+                'answers' => ['start_back' => ['1', '0', '1', '1', '1', '1', '1', '0', '3'], 'oswestry' => ['1']],
             ]],
         ]), ['catalog' => $this->catalog()]);
 
-        $block = $content['region_tests']['ombro_d'];
-        $this->assertSame('5/8', $block['questionnaires']['exemplo_demo']);
-        $this->assertSame([0 => 2, 1 => 1, 2 => 0, 3 => 2], $block['answers']['exemplo_demo']);
-        $this->assertSame('40', $block['questionnaires']['spadi']);
-        $this->assertArrayNotHasKey('spadi', $block['answers']);
+        $block = $content['region_tests']['lombar'];
+        $this->assertSame('7/9 · cr_start_back_psychosocial 4/5 · cr_risk_high', $block['questionnaires']['start_back']);
+        $this->assertSame([0 => 1, 1 => 0, 2 => 1, 3 => 1, 4 => 1, 5 => 1, 6 => 1, 7 => 0, 8 => 3], $block['answers']['start_back']);
+        $this->assertSame('40%', $block['questionnaires']['oswestry']);
+        $this->assertArrayNotHasKey('oswestry', $block['answers']);
+    }
+
+    public function testStartBackRiskBands(): void
+    {
+        $form = $this->catalog()['questionnaire_forms']['start_back'];
+
+        // Total 3: baixo risco.
+        $this->assertStringEndsWith('cr_risk_low', Clinical_records_model::questionnaire_score($form, [1, 1, 1, 0, 0, 0, 0, 0, 0]));
+        // Total 4, subescala 1: médio risco.
+        $this->assertStringEndsWith('cr_risk_medium', Clinical_records_model::questionnaire_score($form, [1, 1, 1, 0, 1, 0, 0, 0, 2]));
+        // Subescala 4 ("Muito" na pergunta 9 conta 1): alto risco.
+        $this->assertStringEndsWith('cr_risk_high', Clinical_records_model::questionnaire_score($form, [0, 0, 0, 0, 1, 1, 1, 0, 3]));
     }
 
     public function testPartialAnswersKeepTheTypedScoreAndPercentScoring(): void
@@ -282,7 +357,84 @@ class ClinicalRecordsModelTest extends TestCase
 
         $this->assertNull(Clinical_records_model::questionnaire_score($form, [0 => 1]));
         $this->assertSame('75%', Clinical_records_model::questionnaire_score($form, [0 => 1, 1 => 0]));
-        $this->assertArrayHasKey('exemplo_demo', Clinical_records_model::area_questionnaires('joelho', $this->catalog()));
-        $this->assertArrayHasKey('lysholm', Clinical_records_model::area_questionnaires('joelho', $this->catalog()));
+        $this->assertArrayHasKey('ikdc', Clinical_records_model::area_questionnaires('joelho', $this->catalog()));
+        $this->assertArrayHasKey('start_back', Clinical_records_model::area_questionnaires('lombar', $this->catalog()));
+    }
+
+    public function testEveryCatalogItemHasAValidKind(): void
+    {
+        $catalog = $this->catalog();
+
+        foreach ($catalog['areas'] as $area_id => $area) {
+            $items = Clinical_records_model::area_items($area);
+
+            $this->assertNotEmpty($items, $area_id);
+
+            foreach ($items as $item_id => $item) {
+                $this->assertContains($item['kind'], ['tests', 'movements', 'choice', 'sensation', 'notes', 'measure', 'grade'], "$area_id/$item_id");
+            }
+        }
+    }
+
+    public function testFunctionalTasksAndReassessment(): void
+    {
+        [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment([
+            'functional_tasks' => [
+                ['id' => 'tarefa01', 'task' => ' Pentear o cabelo ', 'difficulty' => '7'],
+                ['task' => '', 'difficulty' => '5'],
+                ['task' => 'Subir escada', 'difficulty' => ''],
+            ],
+        ]), ['catalog' => $this->catalog()]);
+
+        $this->assertSame(['id' => 'tarefa01', 'task' => 'Pentear o cabelo', 'difficulty' => 7], $content['functional_tasks'][0]);
+        $this->assertSame('Subir escada', $content['functional_tasks'][1]['task']);
+        $this->assertNull($content['functional_tasks'][1]['difficulty']);
+        $this->assertCount(2, $content['functional_tasks']);
+
+        [$evolution] = $this->model()->clean_content(
+            $this->form(),
+            ['procedures' => 'x', 'tasks_check' => ['tarefa01' => '4', 'outra' => '2', 'tarefa02' => '11']],
+            ['catalog' => $this->catalog(), 'task_ids' => ['tarefa01', 'tarefa02']],
+        );
+
+        $this->assertSame(['tarefa01' => 4], $evolution['tasks_check']);
+    }
+
+    public function testTaskDifficultyMustBeZeroToTen(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('cr_task_invalid_difficulty');
+
+        $this->model()->clean_content($this->assessment(), $this->minimalAssessment([
+            'functional_tasks' => [['task' => 'Agachar', 'difficulty' => '12']],
+        ]), ['catalog' => $this->catalog()]);
+    }
+
+    public function testBirthDateCannotBeInTheFuture(): void
+    {
+        [$content] = $this->model()->clean_content($this->assessment(), $this->minimalAssessment(['birth_date' => '1990-05-20']), ['catalog' => $this->catalog()]);
+        $this->assertSame('1990-05-20', $content['birth_date']);
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->model()->clean_content($this->assessment(), $this->minimalAssessment(['birth_date' => (date('Y') + 1) . '-01-01']), ['catalog' => $this->catalog()]);
+    }
+
+    public function testTasksProgressUsesTheLatestReassessment(): void
+    {
+        $records = [
+            ['type' => 'evolution', 'record_date' => '2026-12-10 10:00:00', 'content' => ['tasks_check' => ['t1aaaa' => 3]]],
+            ['type' => 'evolution', 'record_date' => '2026-12-03 10:00:00', 'content' => ['tasks_check' => ['t1aaaa' => 6, 't2bbbb' => 5]]],
+            ['type' => 'assessment', 'record_date' => '2026-12-01 10:00:00', 'content' => ['functional_tasks' => [
+                ['id' => 't1aaaa', 'task' => 'Agachar', 'difficulty' => 8],
+                ['id' => 't2bbbb', 'task' => 'Correr', 'difficulty' => 10],
+            ]]],
+        ];
+
+        $progress = $this->model()->tasks_progress($records);
+
+        $this->assertCount(2, $progress['tasks']);
+        $this->assertSame(3, $progress['latest']['t1aaaa']['difficulty']);
+        $this->assertSame(5, $progress['latest']['t2bbbb']['difficulty']);
     }
 }

@@ -1,0 +1,68 @@
+# Servidor de validação: o sistema + banco de dados + link público (túnel da Cloudflare), para a fisioterapeuta testar.
+# Use pelos scripts validacao.ps1 (Windows) ou validacao.sh (Linux/macOS), que criam o .env.validacao com senhas
+# aleatórias. Passo a passo em docker/validacao/LEIA-ME.md.
+#
+# Só com dados FICTÍCIOS: o link é público e o computador não tem as proteções de um servidor de produção.
+
+name: agenda-validacao
+
+services:
+    db:
+        image: mariadb:11.4
+        restart: unless-stopped
+        environment:
+            MARIADB_DATABASE: agenda
+            MARIADB_USER: agenda
+            MARIADB_PASSWORD: ${DB_PASS:?rode o validacao.ps1 ou validacao.sh}
+            MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASS:?rode o validacao.ps1 ou validacao.sh}
+        command: ['--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci']
+        volumes:
+            - db:/var/lib/mysql
+        healthcheck:
+            test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+            interval: 5s
+            timeout: 5s
+            retries: 30
+
+    app:
+        build:
+            context: .
+            dockerfile: docker/validacao/Dockerfile
+        restart: unless-stopped
+        depends_on:
+            db:
+                condition: service_healthy
+        environment:
+            DB_HOST: db
+            DB_NAME: agenda
+            DB_USER: agenda
+            DB_PASS: ${DB_PASS}
+            ADMIN_PASS: ${ADMIN_PASS:?rode o validacao.ps1 ou validacao.sh}
+            FISIO_PASS: ${FISIO_PASS:?rode o validacao.ps1 ou validacao.sh}
+            RECEPCAO_PASS: ${RECEPCAO_PASS:?rode o validacao.ps1 ou validacao.sh}
+            TZ: America/Sao_Paulo
+        volumes:
+            - storage:/app/storage
+        # Acesso direto só neste computador: http://localhost:8080 (para fora, só pelo link do túnel).
+        ports:
+            - '127.0.0.1:${VALIDACAO_PORT:-8080}:8000'
+        healthcheck:
+            test: ['CMD', 'php', '-r', 'exit(@file_get_contents("http://127.0.0.1:8000/index.php/login") ? 0 : 1);']
+            interval: 10s
+            timeout: 10s
+            retries: 30
+            start_period: 60s
+
+    # Link público https://<palavras-aleatórias>.trycloudflare.com, sem conta e sem abrir portas no roteador.
+    # O link muda cada vez que este serviço reinicia (veja o LEIA-ME para ter um link fixo).
+    tunnel:
+        image: cloudflare/cloudflared:2025.11.1
+        restart: unless-stopped
+        command: ['tunnel', '--no-autoupdate', '--url', 'http://app:8000']
+        depends_on:
+            app:
+                condition: service_healthy
+
+volumes:
+    db:
+    storage:

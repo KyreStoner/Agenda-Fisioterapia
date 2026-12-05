@@ -32,3 +32,6 @@
 /vendor/
 /metafile
 .DS_Store
+
+# Senhas do servidor de validação (docker-compose.validacao.yml), geradas no computador de quem roda.
+/.env.validacao

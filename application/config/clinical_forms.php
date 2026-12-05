@@ -21,18 +21,29 @@
 |  - measure: número com unidade, mínimo, máximo e casas decimais (step);
 |  - blood_pressure: pressão arterial (sistólica/diastólica);
 |  - bmi: IMC calculado a partir do peso e da altura;
-|  - neuro_screen: dermátomos e miótomos dos níveis ligados às regiões marcadas no body_map.
+|  - neuro_screen: miótomos (força) e dermátomos (sensibilidade) das fichas das regiões marcadas no body_map;
+|  - tasks: funcionalidade, até 5 tarefas com o grau de dificuldade (0 a 10);
+|  - tasks_check: na evolução, a dificuldade de hoje em cada tarefa da avaliação;
+|  - date: data (dd/mm/aaaa na tela, AAAA-MM-DD salvo).
 |
 | Campo removido da ficha continua aparecendo nos registros antigos (seção "Outros registros"). Não reaproveite o
 | nome de um campo antigo para outra coisa.
 |
-| Ficha definida com a fisioterapeuta da clínica, a partir do modelo usual (Resolução COFFITO nº 414/2012). O modelo
-| completo do exame físico ainda vai ser enviado por ela.
+| Ficha definida com a fisioterapeuta da clínica, a partir do modelo usual (Resolução COFFITO nº 414/2012) e das fichas
+| dela (FICHA DE AVALIAÇÃO | ORTO/região e DOR): a parte comum fica aqui; a parte de cada região e a Ficha de Dor ficam em
+| application/config/clinical_catalog.php (campo region_tests).
 |
 */
 
 $config['clinical_forms'] = [
     'assessment' => [
+        // Dados pessoais das fichas que não ficam no cadastro do paciente.
+        'personal' => [
+            'sex' => ['type' => 'choice', 'options' => ['female', 'male', 'other']],
+            'birth_date' => ['type' => 'date'],
+            'occupation' => ['type' => 'text'],
+            'emergency_contact' => ['type' => 'text'],
+        ],
         'anamnesis' => [
             'chief_complaint' => ['type' => 'textarea', 'required' => true],
             'history_present_illness' => ['type' => 'textarea'],
@@ -41,14 +52,22 @@ $config['clinical_forms'] = [
             'medications' => ['type' => 'textarea'],
             'exams' => ['type' => 'textarea'],
         ],
+        // Hábitos de vida, como nas fichas da clínica.
         'lifestyle' => [
-            'physical_activity' => ['type' => 'choice', 'options' => ['yes', 'no']],
-            'physical_activity_details' => ['type' => 'text'],
             'smoking' => ['type' => 'choice', 'options' => ['never', 'former', 'current']],
             'alcohol' => ['type' => 'choice', 'options' => ['no', 'socially', 'frequently']],
+            'physical_activity' => ['type' => 'choice', 'options' => ['yes', 'no']],
+            'physical_activity_details' => ['type' => 'text'],
+            'heart_problem' => ['type' => 'choice', 'options' => ['no', 'yes']],
+            'kidney_problem' => ['type' => 'choice', 'options' => ['no', 'yes']],
             'cancer_history' => ['type' => 'choice', 'options' => ['none', 'personal', 'family', 'both']],
             'cancer_details' => ['type' => 'text'],
             'treatments' => ['type' => 'textarea'],
+            'lifestyle_other' => ['type' => 'textarea'],
+        ],
+        // Funcionalidade: 3 a 5 tarefas que não consegue realizar e o grau de dificuldade (todas as fichas).
+        'functionality' => [
+            'functional_tasks' => ['type' => 'tasks'],
         ],
         'perception' => [
             'beliefs' => ['type' => 'textarea'],
@@ -90,11 +109,14 @@ $config['clinical_forms'] = [
             'session_frequency' => ['type' => 'text'],
         ],
     ],
+    // Na evolução nova, as regiões e as fichas marcadas na avaliação vêm marcadas de novo (reavaliar na sessão).
     'evolution' => [
         'session' => [
             'pain_scale' => ['type' => 'pain_scale'],
             'pain_regions' => ['type' => 'body_map'],
             'procedures' => ['type' => 'textarea', 'required' => true],
+            'tasks_check' => ['type' => 'tasks_check'],
+            'region_tests' => ['type' => 'region_tests', 'regions_field' => 'pain_regions'],
             'goals_achieved' => ['type' => 'goals_check'],
             'patient_response' => ['type' => 'textarea'],
             'occurrences' => ['type' => 'textarea'],

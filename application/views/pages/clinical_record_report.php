@@ -150,6 +150,7 @@ if (vars('single')) {
                 'rc_content' => $record['content'],
                 'rc_catalog' => $catalog,
                 'rc_goal_labels' => vars('goal_labels'),
+                'rc_task_labels' => vars('task_labels') ?? [],
             ]); ?>
         </article>
     <?php endforeach; ?>

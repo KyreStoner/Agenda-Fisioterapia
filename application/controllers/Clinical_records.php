@@ -69,7 +69,9 @@ class Clinical_records extends EA_Controller
             'editable_type_ids' => $this->editable_type_ids(),
             'catalog' => $this->clinical_records_model->catalog(),
             'goals_progress' => $this->clinical_records_model->goals_progress($records),
+            'tasks_progress' => $this->clinical_records_model->tasks_progress($records),
             'goal_labels' => $this->goal_labels($records),
+            'task_labels' => $this->task_labels($records),
             'current_user_id' => (int) session('user_id'),
             'success_message' => $this->session->flashdata('clinical_success'),
         ]);
@@ -117,6 +119,7 @@ class Clinical_records extends EA_Controller
             'catalog' => $this->clinical_records_model->catalog(),
             'goals_progress' => $this->clinical_records_model->goals_progress($all_records),
             'goal_labels' => $this->goal_labels($all_records),
+            'task_labels' => $this->task_labels($all_records),
             'issued_by' => $this->current_user()['name'],
             'company_name' => setting('company_name'),
             'company_email' => setting('company_email'),
@@ -233,10 +236,12 @@ class Clinical_records extends EA_Controller
             }
 
             $goals = $this->goals_progress($customer_id, $record_id)['goals'];
+            $tasks = $this->tasks_progress($customer_id, $record_id)['tasks'];
 
             [$content, $pain_scale] = $this->clinical_records_model->clean_content($form, $input, [
                 'catalog' => $this->clinical_records_model->catalog(),
                 'goal_ids' => array_column($goals, 'id'),
+                'task_ids' => array_column($tasks, 'id'),
             ]);
 
             if ($record_id) {
@@ -373,6 +378,21 @@ class Clinical_records extends EA_Controller
 
         $catalog = $this->clinical_records_model->catalog();
 
+        $customer_id = (int) $customer['id'];
+
+        // Evolução nova: aplica o que foi marcado na avaliação mais recente (regiões do bonequinho e fichas marcadas à
+        // parte, como a de Dor), para a ficha da região aparecer pronta para reavaliar.
+        if (empty($record['id']) && $type === 'evolution' && empty($record['content'])) {
+            $assessment = Clinical_records_model::latest_assessment($this->visible_records($customer_id));
+
+            if ($assessment) {
+                $record['content'] = [
+                    'pain_regions' => $assessment['content']['pain_regions'] ?? [],
+                    'region_tests' => ['_fichas' => $assessment['content']['region_tests']['_fichas'] ?? []],
+                ];
+            }
+        }
+
         $type_name = $record['type_name'] ?? '' ?: lang('cr_' . $type);
 
         $this->render('pages/clinical_record_form', [
@@ -381,8 +401,13 @@ class Clinical_records extends EA_Controller
             'record' => $record,
             'form' => $this->clinical_records_model->form($type),
             'catalog' => $catalog,
-            'region_blocks' => $this->clinical_records_model->region_blocks(array_keys($catalog['regions']), $catalog),
-            'goals_progress' => $this->goals_progress((int) $customer['id'], (int) ($record['id'] ?? 0)),
+            'region_blocks' => $this->clinical_records_model->region_blocks(
+                array_keys($catalog['regions']),
+                $catalog,
+                Clinical_records_model::manual_areas($catalog),
+            ),
+            'goals_progress' => $this->goals_progress($customer_id, (int) ($record['id'] ?? 0)),
+            'tasks_progress' => $this->tasks_progress($customer_id, (int) ($record['id'] ?? 0)),
             'goal_templates' => $this->goal_templates_model->get_all(),
             'error_message' => $error,
         ]);
@@ -399,6 +424,20 @@ class Clinical_records extends EA_Controller
         );
 
         return $this->clinical_records_model->goals_progress(array_values($records));
+    }
+
+    /**
+     * Tarefas da funcionalidade (avaliação mais recente) e a última dificuldade de cada uma, sem contar o registro em
+     * edição.
+     */
+    private function tasks_progress(int $customer_id, int $exclude_record_id = 0): array
+    {
+        $records = array_filter(
+            $this->visible_records($customer_id),
+            fn($record) => $record['id'] !== $exclude_record_id,
+        );
+
+        return $this->clinical_records_model->tasks_progress(array_values($records));
     }
 
     /**
@@ -533,6 +572,22 @@ class Clinical_records extends EA_Controller
         foreach ($records as $record) {
             foreach ($record['content']['goals'] ?? [] as $goal) {
                 $labels[$goal['id']] ??= $goal['goal'];
+            }
+        }
+
+        return $labels;
+    }
+
+    /**
+     * Texto de cada tarefa da funcionalidade (de todas as avaliações), para mostrar a reavaliação nas evoluções.
+     */
+    private function task_labels(array $records): array
+    {
+        $labels = [];
+
+        foreach ($records as $record) {
+            foreach ($record['content']['functional_tasks'] ?? [] as $task) {
+                $labels[$task['id']] ??= $task['task'];
             }
         }
 

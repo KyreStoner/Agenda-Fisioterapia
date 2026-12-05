@@ -6,6 +6,7 @@ set -euo pipefail
 DB_NAME="${DB_NAME:-agenda_fisio}"
 DB_USER="${DB_USER:-agenda}"
 DB_PASS="${DB_PASS:-agenda-dev-local}"
+DB_HOST="${DB_HOST:-localhost}"
 
 # Próximos 5 dias úteis (segunda a sexta), começando hoje.
 days=()
@@ -82,9 +83,9 @@ appointment "${days[2]}" 09:00 @sessao    paciente2@exemplo.com.br
 appointment "${days[2]}" 13:00 @sessao    paciente3@exemplo.com.br
 appointment "${days[3]}" 10:00 @avaliacao paciente4@exemplo.com.br
 appointment "${days[4]}" 16:00 @sessao    paciente5@exemplo.com.br
-} | mysql --default-character-set=utf8mb4 -u"${DB_USER}" -p"${DB_PASS}" "${DB_NAME}"
+} | mysql --default-character-set=utf8mb4 -h"${DB_HOST}" -u"${DB_USER}" -p"${DB_PASS}" "${DB_NAME}"
 
-DB_NAME="${DB_NAME}" DB_USER="${DB_USER}" DB_PASS="${DB_PASS}" bash "$(dirname "$0")/demo-logins.sh"
-DB_NAME="${DB_NAME}" DB_USER="${DB_USER}" DB_PASS="${DB_PASS}" php "$(dirname "$0")/demo-records.php"
+DB_HOST="${DB_HOST}" DB_NAME="${DB_NAME}" DB_USER="${DB_USER}" DB_PASS="${DB_PASS}" bash "$(dirname "$0")/demo-logins.sh"
+DB_HOST="${DB_HOST}" DB_NAME="${DB_NAME}" DB_USER="${DB_USER}" DB_PASS="${DB_PASS}" php "$(dirname "$0")/demo-records.php"
 
 echo "Dados fictícios de demonstração carregados."

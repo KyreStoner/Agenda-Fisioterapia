@@ -46,7 +46,7 @@ $back_url = site_url('clinical_records/patient/' . (int) $customer['id']);
         // Largura de cada tipo de campo na grade (os sinais vitais ficam lado a lado).
         $column = fn(string $type) => match ($type) {
             'measure', 'blood_pressure', 'bmi' => 'col-6 col-md-4 col-lg-3',
-            'choice', 'text' => 'col-12 col-md-6',
+            'choice', 'text', 'date' => 'col-12 col-md-6',
             'number' => 'col-6 col-md-4',
             default => 'col-12',
         };
@@ -90,6 +90,19 @@ $back_url = site_url('clinical_records/patient/' . (int) $customer['id']);
                                     'ns_value' => (array) ($content[$name] ?? []),
                                     'ns_selected' => array_values((array) ($content[$field['regions_field']] ?? [])),
                                     'ns_catalog' => vars('catalog'),
+                                ]); ?>
+                            <?php elseif ($field['type'] === 'tasks'): ?>
+                                <div class="form-label"><?= lang('cr_field_' . $name) ?></div>
+                                <?php component('clinical/tasks_input', [
+                                    'ti_name' => 'fields[' . $name . ']',
+                                    'ti_value' => is_array($content[$name] ?? null) ? $content[$name] : [],
+                                ]); ?>
+                            <?php elseif ($field['type'] === 'tasks_check'): ?>
+                                <div class="form-label"><?= lang('cr_field_' . $name) ?></div>
+                                <?php component('clinical/tasks_check', [
+                                    'tc_name' => 'fields[' . $name . ']',
+                                    'tc_progress' => vars('tasks_progress') ?? [],
+                                    'tc_value' => is_array($content[$name] ?? null) ? $content[$name] : [],
                                 ]); ?>
                             <?php elseif ($field['type'] === 'goals'): ?>
                                 <div class="form-label">
@@ -180,6 +193,9 @@ $back_url = site_url('clinical_records/patient/' . (int) $customer['id']);
                                 <?php if ($field['type'] === 'textarea'): ?>
                                     <textarea id="<?= $id ?>" name="fields[<?= $name ?>]" class="form-control" rows="3"
                                               maxlength="20000" <?= $required ? 'required' : '' ?>><?= e($value) ?></textarea>
+                                <?php elseif ($field['type'] === 'date'): ?>
+                                    <input id="<?= $id ?>" name="fields[<?= $name ?>]" type="date" max="<?= date('Y-m-d') ?>"
+                                           class="form-control" value="<?= e($value) ?>" <?= $required ? 'required' : '' ?>>
                                 <?php elseif ($field['type'] === 'number'): ?>
                                     <input id="<?= $id ?>" name="fields[<?= $name ?>]" type="number" inputmode="numeric"
                                            min="0" max="999" class="form-control"

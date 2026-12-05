@@ -15,6 +15,8 @@ class Clinical_records_model extends EA_Model
 
     const MAX_TEXT_LENGTH = 20000;
 
+    const MAX_TASKS = 5;
+
     protected array $casts = [
         'id' => 'integer',
         'id_users_customer' => 'integer',
@@ -93,7 +95,85 @@ class Clinical_records_model extends EA_Model
             return ($max ? round($total / $max * 100) : 0) . '%';
         }
 
+        if (($form['scoring'] ?? 'sum') === 'start_back') {
+            return self::start_back_score($form, $answers);
+        }
+
         return $total . '/' . $max;
+    }
+
+    /**
+     * STarT Back: total (9 perguntas), subescala psicossocial (perguntas 5 a 9) e risco.
+     * Baixo: total até 3. Médio: total 4 ou mais e subescala até 3. Alto: subescala 4 ou 5.
+     *
+     * @param array $answers [número da pergunta => número da opção], todas respondidas.
+     */
+    public static function start_back_score(array $form, array $answers): string
+    {
+        $total = 0;
+        $subscale = 0;
+        $subscale_questions = $form['subscale'] ?? [];
+
+        foreach ($form['questions'] as $index => $question) {
+            $points = (int) $question['options'][$answers[$index]][1];
+            $total += $points;
+
+            if (in_array($index, $subscale_questions, true)) {
+                $subscale += $points;
+            }
+        }
+
+        $risk = match (true) {
+            $subscale >= 4 => lang('cr_risk_high'),
+            $total >= 4 => lang('cr_risk_medium'),
+            default => lang('cr_risk_low'),
+        };
+
+        $psychosocial = lang('cr_start_back_psychosocial') . ' ' . $subscale . '/' . count($subscale_questions);
+
+        return $total . '/' . count($form['questions']) . ' · ' . $psychosocial . ' · ' . $risk;
+    }
+
+    /**
+     * Itens de uma ficha de área, de todas as seções: [id => ['label', 'kind', 'group']].
+     *
+     * "kind" diz como o valor é guardado e mostrado: tests, movements, choice, sensation, notes, measure ou grade.
+     */
+    public static function area_items(array $area): array
+    {
+        $items = [];
+
+        foreach ($area['groups'] ?? [] as $group_index => $group) {
+            foreach ($group['items'] as $item_id => $item) {
+                $items[$item_id] = [
+                    'label' => is_array($item) ? $item['label'] : $item,
+                    'kind' => is_array($item) ? $item['type'] : $group['type'],
+                    'unit' => is_array($item) ? $item['unit'] ?? '' : '',
+                    'group' => $group_index,
+                    'options' => $group['options'] ?? [],
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * Opções de resultado de um tipo de item (tests, movements, sensation, choice, grade), ou null (texto livre).
+     */
+    public static function item_options(array $item, array $catalog): ?array
+    {
+        return match ($item['kind']) {
+            'tests' => $catalog['test_results'],
+            'movements' => $catalog['movement_results'],
+            'sensation' => $catalog['sensation_results'],
+            'choice' => $item['options'],
+            'grade' => array_combine(
+                array_map('strval', range(0, 5)),
+                array_map(fn($grade) => lang('cr_neuro_grade') . ' ' . $grade, range(0, 5)),
+            ),
+            default => null,
+        };
     }
 
     /**
@@ -116,14 +196,54 @@ class Clinical_records_model extends EA_Model
     }
 
     /**
+     * Metades do corpo em que a ficha pede também a sensibilidade por dermátomo (áreas com "neuro_sensory": lombar).
+     */
+    public static function neuro_sensory_quadrants(array $regions, array $catalog): array
+    {
+        $quadrants = [];
+
+        foreach ($regions as $region_id) {
+            $area = $catalog['regions'][$region_id]['area'] ?? null;
+            $info = $area ? $catalog['areas'][$area] ?? [] : [];
+
+            if (!empty($info['neuro_sensory']) && !empty($info['quadrant'])) {
+                $quadrants[$info['quadrant']] = true;
+            }
+        }
+
+        return array_keys($quadrants);
+    }
+
+    /**
+     * Áreas com ficha marcada à parte, sem região no bonequinho (Ficha de Dor).
+     *
+     * @return string[]
+     */
+    public static function manual_areas(array $catalog): array
+    {
+        return array_keys(array_filter($catalog['areas'] ?? [], fn($area) => !empty($area['manual'])));
+    }
+
+    /**
      * Blocos de testes para as regiões marcadas: um por área e lado (ex.: "ombro_d" = Ombro direito). Regiões da
      * mesma área e do mesmo lado (ombro e braço direitos) formam um bloco só.
      *
      * @return array [chave => ['area' => ..., 'side' => ..., 'label' => ...]] na ordem do catálogo.
      */
-    public function region_blocks(array $regions, array $catalog): array
+    public function region_blocks(array $regions, array $catalog, array $manual = []): array
     {
         $blocks = [];
+
+        // Fichas marcadas à parte (Ficha de Dor) vêm primeiro.
+        foreach (self::manual_areas($catalog) as $area_id) {
+            if (in_array($area_id, $manual, true)) {
+                $blocks[$area_id] = [
+                    'area' => $area_id,
+                    'side' => null,
+                    'label' => $catalog['areas'][$area_id]['label'],
+                ];
+            }
+        }
 
         foreach ($catalog['regions'] ?? [] as $region_id => $region) {
             if (!in_array($region_id, $regions, true) || empty($region['area'])) {
@@ -187,6 +307,37 @@ class Clinical_records_model extends EA_Model
 
                 case 'goals':
                     $value = $this->clean_goals($raw);
+                    break;
+
+                case 'tasks':
+                    $value = $this->clean_tasks($raw);
+                    break;
+
+                case 'tasks_check':
+                    $value = [];
+                    $valid = $context['task_ids'] ?? [];
+
+                    foreach (is_array($raw) ? $raw : [] as $task_id => $difficulty) {
+                        $difficulty = is_scalar($difficulty) ? trim((string) $difficulty) : '';
+
+                        if (in_array((string) $task_id, $valid, true) && preg_match('/^(10|[0-9])$/', $difficulty)) {
+                            $value[(string) $task_id] = (int) $difficulty;
+                        }
+                    }
+                    break;
+
+                case 'date':
+                    $value = trim((string) (is_array($raw) ? '' : $raw));
+
+                    if ($value !== '') {
+                        $date = DateTime::createFromFormat('!Y-m-d', $value);
+
+                        if (!$date || $date->format('Y-m-d') !== $value || $date > new DateTime()) {
+                            throw new InvalidArgumentException(
+                                lang('clinical_record_invalid_date') . ' ' . lang('cr_field_' . $name),
+                            );
+                        }
+                    }
                     break;
 
                 case 'choice':
@@ -279,27 +430,47 @@ class Clinical_records_model extends EA_Model
     }
 
     /**
-     * Resultados dos testes especiais e pontuação dos questionários, só das áreas das regiões marcadas.
+     * Ficha das regiões marcadas (e das fichas marcadas à parte, como a de Dor): resultado de cada item, pontuação dos
+     * questionários e respostas. Só guarda o que é da ficha e foi preenchido.
+     *
+     * @return array [bloco => ['tests' => [...], 'movements' => [...], 'choices' => [...], 'sensations' => [...],
+     *               'notes' => [...], 'measures' => [...], 'questionnaires' => [...], 'answers' => [...]],
+     *               '_fichas' => [fichas marcadas à parte]]
      */
     private function clean_region_tests(mixed $raw, array $regions, array $catalog): array
     {
         $raw = is_array($raw) ? $raw : [];
+        $marked = array_map('strval', array_filter((array) ($raw['_fichas'] ?? []), 'is_scalar'));
+        $manual = array_values(array_intersect(self::manual_areas($catalog), $marked));
         $clean = [];
 
-        foreach ($this->region_blocks($regions, $catalog) as $key => $block) {
+        foreach ($this->region_blocks($regions, $catalog, $manual) as $key => $block) {
             $area = $catalog['areas'][$block['area']];
-            $tests = [];
-            $questionnaires = [];
+            $data = [];
 
-            foreach (array_keys($area['tests']) as $test_id) {
-                $result = (string) ($raw[$key]['tests'][$test_id] ?? '');
+            foreach (self::area_items($area) as $item_id => $item) {
+                $bucket = self::item_bucket($item['kind']);
+                $value = $raw[$key][$bucket][$item_id] ?? '';
 
-                if (isset($catalog['test_results'][$result])) {
-                    $tests[$test_id] = $result;
+                if (!is_scalar($value) || trim((string) $value) === '') {
+                    continue;
                 }
-            }
 
-            $answers = [];
+                $value = trim((string) $value);
+                $options = self::item_options($item, $catalog);
+
+                if ($options !== null) {
+                    if (!isset($options[$value])) {
+                        continue;
+                    }
+                } elseif ($item['kind'] === 'measure') {
+                    $value = mb_substr($value, 0, 30);
+                } elseif (mb_strlen($value) > 2000) {
+                    throw new InvalidArgumentException(lang('clinical_record_text_too_long') . ' ' . $item['label']);
+                }
+
+                $data[$bucket][$item_id] = $value;
+            }
 
             foreach (array_keys(self::area_questionnaires($block['area'], $catalog)) as $questionnaire_id) {
                 $score = trim((string) ($raw[$key]['questionnaires'][$questionnaire_id] ?? ''));
@@ -310,30 +481,50 @@ class Clinical_records_model extends EA_Model
                     $given = [];
 
                     foreach ((array) ($raw[$key]['answers'][$questionnaire_id] ?? []) as $index => $option) {
-                        if (isset($form['questions'][$index]['options'][$option]) && $option !== '') {
+                        if (is_scalar($option) && $option !== '' && isset($form['questions'][$index]['options'][$option])) {
                             $given[(int) $index] = (int) $option;
                         }
                     }
 
                     if ($given) {
                         ksort($given);
-                        $answers[$questionnaire_id] = $given;
+                        $data['answers'][$questionnaire_id] = $given;
                         // Com todas as perguntas respondidas, a pontuação é a calculada pelo sistema.
                         $score = self::questionnaire_score($form, $given) ?? $score;
                     }
                 }
 
                 if ($score !== '') {
-                    $questionnaires[$questionnaire_id] = mb_substr($score, 0, 50);
+                    $data['questionnaires'][$questionnaire_id] = mb_substr($score, 0, 80);
                 }
             }
 
-            if ($tests || $questionnaires || $answers) {
-                $clean[$key] = array_filter(['tests' => $tests, 'questionnaires' => $questionnaires, 'answers' => $answers]);
+            if ($data) {
+                $clean[$key] = $data;
             }
         }
 
+        // Fichas marcadas à parte ficam guardadas mesmo vazias: a evolução usa para saber o que se aplica.
+        if ($manual) {
+            $clean['_fichas'] = $manual;
+        }
+
         return $clean;
+    }
+
+    /**
+     * Onde o valor de cada tipo de item fica guardado no bloco da ficha.
+     */
+    public static function item_bucket(string $kind): string
+    {
+        return match ($kind) {
+            'movements' => 'movements',
+            'choice' => 'choices',
+            'sensation' => 'sensations',
+            'notes' => 'notes',
+            'measure', 'grade' => 'measures',
+            default => 'tests',
+        };
     }
 
     /**
@@ -395,28 +586,31 @@ class Clinical_records_model extends EA_Model
     {
         $raw = is_array($raw) ? $raw : [];
         $quadrants = self::neuro_quadrants($regions, $catalog);
+        $sensory_quadrants = self::neuro_sensory_quadrants($regions, $catalog);
         $clean = [];
 
         foreach ($catalog['neuro_levels'] ?? [] as $level => $info) {
-            if (!in_array($info['quadrant'], $quadrants, true)) {
-                continue;
-            }
-
             $row = [];
 
-            foreach (['derm_d', 'derm_e'] as $side) {
-                $result = (string) ($raw[$level][$side] ?? '');
+            // Sensibilidade (dermátomo): só nas fichas que pedem (lombar).
+            if (!empty($info['dermatome']) && in_array($info['quadrant'], $sensory_quadrants, true)) {
+                foreach (['derm_d', 'derm_e'] as $side) {
+                    $result = (string) ($raw[$level][$side] ?? '');
 
-                if (isset($catalog['sensation_results'][$result])) {
-                    $row[$side] = $result;
+                    if (isset($catalog['sensation_results'][$result])) {
+                        $row[$side] = $result;
+                    }
                 }
             }
 
-            foreach (['myo_d', 'myo_e'] as $side) {
-                $grade = (string) ($raw[$level][$side] ?? '');
+            // Força (miótomo): em todas as fichas da mesma metade do corpo.
+            if (!empty($info['myotome']) && in_array($info['quadrant'], $quadrants, true)) {
+                foreach (['myo_d', 'myo_e'] as $side) {
+                    $grade = (string) ($raw[$level][$side] ?? '');
 
-                if (preg_match('/^[0-5]$/', $grade)) {
-                    $row[$side] = (int) $grade;
+                    if (preg_match('/^[0-5]$/', $grade)) {
+                        $row[$side] = (int) $grade;
+                    }
                 }
             }
 
@@ -431,6 +625,91 @@ class Clinical_records_model extends EA_Model
     /**
      * Metas por semana: [id, semana, meta, como atingir]. Linhas sem meta são ignoradas.
      */
+    /**
+     * Funcionalidade: até 5 tarefas que o paciente não consegue realizar, com o grau de dificuldade (0 a 10).
+     */
+    private function clean_tasks(mixed $raw): array
+    {
+        $tasks = [];
+
+        foreach (is_array($raw) ? $raw : [] as $row) {
+            $task = is_array($row) ? trim((string) ($row['task'] ?? '')) : '';
+
+            if ($task === '') {
+                continue;
+            }
+
+            $difficulty = trim((string) ($row['difficulty'] ?? ''));
+
+            if ($difficulty !== '' && !preg_match('/^(10|[0-9])$/', $difficulty)) {
+                throw new InvalidArgumentException(lang('cr_task_invalid_difficulty'));
+            }
+
+            $id = (string) ($row['id'] ?? '');
+
+            $tasks[] = [
+                'id' => preg_match('/^[a-z0-9]{6,20}$/', $id) ? $id : bin2hex(random_bytes(5)),
+                'task' => mb_substr($task, 0, 200),
+                'difficulty' => $difficulty === '' ? null : (int) $difficulty,
+            ];
+
+            if (count($tasks) === self::MAX_TASKS) {
+                break;
+            }
+        }
+
+        return $tasks;
+    }
+
+    /**
+     * Tarefas da avaliação mais recente e, para cada uma, a dificuldade na última evolução em que foi reavaliada.
+     *
+     * @return array ['assessment' => registro ou null, 'tasks' => [...], 'latest' => [id => ['difficulty', 'date']]]
+     */
+    public function tasks_progress(array $records): array
+    {
+        $assessment = null;
+
+        foreach ($records as $record) {
+            if ($record['type'] === 'assessment' && !empty($record['content']['functional_tasks'])) {
+                $assessment = $record;
+                break; // Os registros vêm do mais recente para o mais antigo.
+            }
+        }
+
+        $latest = [];
+
+        foreach ($records as $record) {
+            if ($record['type'] !== 'evolution' || !$assessment || $record['record_date'] < $assessment['record_date']) {
+                continue;
+            }
+
+            foreach ($record['content']['tasks_check'] ?? [] as $task_id => $difficulty) {
+                $latest[$task_id] ??= ['difficulty' => (int) $difficulty, 'date' => $record['record_date']];
+            }
+        }
+
+        return [
+            'assessment' => $assessment,
+            'tasks' => $assessment['content']['functional_tasks'] ?? [],
+            'latest' => $latest,
+        ];
+    }
+
+    /**
+     * Avaliação mais recente (os registros vêm do mais recente para o mais antigo), ou null.
+     */
+    public static function latest_assessment(array $records): ?array
+    {
+        foreach ($records as $record) {
+            if ($record['type'] === 'assessment') {
+                return $record;
+            }
+        }
+
+        return null;
+    }
+
     private function clean_goals(mixed $raw): array
     {
         $goals = [];
