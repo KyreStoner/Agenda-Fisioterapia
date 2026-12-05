@@ -19,9 +19,14 @@ O que sobe (arquivo `docker-compose.validacao.yml`, na raiz do projeto):
 
 ## 1. Baixar o código
 
+No Windows, abra o **Windows PowerShell** comum (o que **não** tem "(x86)" no nome), sem "Executar como
+administrador", e vá para a sua pasta pessoal antes de baixar. Não baixe dentro de `C:\Windows\system32` (a pasta em
+que o PowerShell abre como administrador): ali o Windows desvia os arquivos e o `cd` não encontra a pasta baixada.
+
 Com o Git (recomendado, porque depois é só rodar `atualizar`):
 
 ```
+cd $HOME
 git clone --branch claude/beautiful-carson-frxgwm https://github.com/KyreStoner/Agenda-Fisioterapia.git
 cd Agenda-Fisioterapia
 ```
